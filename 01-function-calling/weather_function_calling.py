@@ -38,7 +38,29 @@ get_weather_declaration = types.FunctionDeclaration(
     ),
 )
 
-TOOLS = [types.Tool(function_declarations=[get_weather_declaration])]
+get_forecast_declaration = types.FunctionDeclaration(
+    name="get_forecast",
+    description="Lấy dự báo thời tiết vài ngày tới của một thành phố",
+    parameters=types.Schema(
+        type=types.Type.OBJECT,
+        properties={
+            "city": types.Schema(
+                type=types.Type.STRING, description="Tên thành phố"
+            ),
+            "days": types.Schema(
+                type=types.Type.INTEGER,
+                description="Số ngày dự báo (1-5), mặc định 3",
+            ),
+        },
+        required=["city"],
+    ),
+)
+
+TOOLS = [
+    types.Tool(
+        function_declarations=[get_weather_declaration, get_forecast_declaration]
+    )
+]
 
 
 # 2. App tự thực thi tool (trong thực tế sẽ gọi API thời tiết thật)
@@ -70,6 +92,42 @@ def get_weather(city: str) -> str:
     return json.dumps({"city": city, **mock_data.get(city, default)}, ensure_ascii=False)
 
 
+def get_forecast(city: str, days: int = 3) -> str:
+    """Trả về dự báo thời tiết (mock) *days* ngày tới của *city*."""
+    import json
+
+    days = max(1, min(int(days), 5))
+
+    mock_data = {
+        "Hà Nội": [
+            {"ngày": "Thứ Hai", "cao": "30°C", "thấp": "24°C", "thời_tiết": "mưa rào"},
+            {"ngày": "Thứ Ba", "cao": "31°C", "thấp": "25°C", "thời_tiết": "nhiều mây"},
+            {"ngày": "Thứ Tư", "cao": "32°C", "thấp": "26°C", "thời_tiết": "nắng nhẹ"},
+            {"ngày": "Thứ Năm", "cao": "30°C", "thấp": "24°C", "thời_tiết": "mưa nhẹ"},
+            {"ngày": "Thứ Sáu", "cao": "29°C", "thấp": "23°C", "thời_tiết": "mưa to"},
+        ],
+        "Hồ Chí Minh": [
+            {"ngày": "Thứ Hai", "cao": "34°C", "thấp": "26°C", "thời_tiết": "nắng"},
+            {"ngày": "Thứ Ba", "cao": "33°C", "thấp": "26°C", "thời_tiết": "mưa rào"},
+            {"ngày": "Thứ Tư", "cao": "34°C", "thấp": "27°C", "thời_tiết": "nắng nhẹ"},
+        ],
+        "Đà Nẵng": [
+            {"ngày": "Thứ Hai", "cao": "31°C", "thấp": "25°C", "thời_tiết": "nhiều mây"},
+            {"ngày": "Thứ Ba", "cao": "32°C", "thấp": "26°C", "thời_tiết": "nắng nhẹ"},
+            {"ngày": "Thứ Tư", "cao": "30°C", "thấp": "25°C", "thời_tiết": "mưa rào"},
+        ],
+    }
+    default = [{"ngày": f"Ngày {i + 1}", "thời_tiết": "không có dữ liệu chi tiết"}
+               for i in range(days)]
+
+    days = max(1, min(days, 5))
+    forecast = mock_data.get(city, default)[:days]
+    return json.dumps({"city": city, "days": days, "forecast": forecast}, ensure_ascii=False)
+
+
+TOOL_FUNCTIONS = {"get_weather": get_weather, "get_forecast": get_forecast}
+
+
 def run(prompt: str) -> str:
     """Gửi *prompt* tới Gemini, tự động xử lý function calling và trả về câu trả lời cuối."""
     contents: list[types.Content] = [
@@ -94,7 +152,7 @@ def run(prompt: str) -> str:
         function_responses = []
         for fc in resp.function_calls:
             print(f"  [model yêu cầu] {fc.name}({fc.args})")
-            result = get_weather(**fc.args)  # <-- app chạy, không phải model
+            result = TOOL_FUNCTIONS[fc.name](**fc.args)  # <-- app chạy, không phải model
             print(f"  [app thực thi]  -> {result}")
             function_responses.append(
                 types.Part.from_function_response(
@@ -118,6 +176,6 @@ def run(prompt: str) -> str:
 
 
 if __name__ == "__main__":
-    question = "Thời tiết Hà Nội và Đà Nẵng hôm nay thế nào?"
+    question = "Thời tiết Hà Nội hôm nay và dự báo 3 ngày tới thế nào?"
     print(f"User: {question}\n")
     print("Trả lời:", run(question))
